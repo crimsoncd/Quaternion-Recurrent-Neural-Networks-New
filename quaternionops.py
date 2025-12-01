@@ -1,6 +1,5 @@
 import torch
 import torch.nn as nn
-from torch.autograd import Variable
 import torch.nn.functional as F
 import numpy as np
 from numpy.random import RandomState
@@ -144,7 +143,7 @@ class QuaternionLinearFunction(torch.autograd.Function):
         input_i = torch.cat([i_weight,  r_weight, -k_weight, j_weight], dim=0)
         input_j = torch.cat([j_weight,  k_weight, r_weight, -i_weight], dim=0)
         input_k = torch.cat([k_weight,  -j_weight, i_weight, r_weight], dim=0)
-        cat_kernels_4_quaternion_T = Variable(torch.cat([input_r, input_i, input_j, input_k], dim=1).permute(1,0), requires_grad=False)
+        cat_kernels_4_quaternion_T = torch.cat([input_r, input_i, input_j, input_k], dim=1).permute(1, 0)
 
         r = get_r(input)
         i = get_i(input)
@@ -154,7 +153,7 @@ class QuaternionLinearFunction(torch.autograd.Function):
         input_i = torch.cat([i,  r, -k, j], dim=0)
         input_j = torch.cat([j,  k, r, -i], dim=0)
         input_k = torch.cat([k,  -j, i, r], dim=0)
-        input_mat = Variable(torch.cat([input_r, input_i, input_j, input_k], dim=1), requires_grad=False)
+        input_mat = torch.cat([input_r, input_i, input_j, input_k], dim=1)
 
         r = get_r(grad_output)
         i = get_i(grad_output)
@@ -204,8 +203,6 @@ class LinearFunction(torch.autograd.Function):
         
         input, weight, bias = ctx.saved_tensors
         grad_input = grad_weight = grad_bias = None
-        weight = Variable(weight, requires_grad=False)
-        input  = Variable(input, requires_grad=False)
 
         if input.dim() == 3:
             if ctx.needs_input_grad[0]:

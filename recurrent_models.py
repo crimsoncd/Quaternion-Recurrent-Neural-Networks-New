@@ -11,8 +11,6 @@ import torch.nn as nn
 from torch.nn import Parameter
 from torch.nn import functional as F
 import torch.optim
-from torch import autograd
-from torch.autograd import Variable
 from quaternion_layers import *
 
 #
@@ -21,7 +19,8 @@ from quaternion_layers import *
 #
 
 class QRNN(nn.Module):
-    def __init__(self, feat_size, hidden_size, CUDA):
+    """Quaternion-valued simple RNN for the copy task."""
+    def __init__(self, feat_size: int, hidden_size: int, CUDA: bool):
         super(QRNN, self).__init__()
         
         # Reading options:
@@ -35,40 +34,32 @@ class QRNN(nn.Module):
         self.uh  = QuaternionLinearAutograd(self.hidden_dim, self.hidden_dim)
         
         # Output layer initialization
-        self.fco = nn.Linear(curr_dim, self.num_classes)
+        self.fco = nn.Linear(self.hidden_dim, self.num_classes)
 
         # Optimizer
         self.adam = torch.optim.Adam(self.parameters(), lr=0.005)
     
-    def forward(self, x):
-    
-        # Init hidden states
-        h_init = Variable(torch.zeros(x.shape[1],self. hidden_dim))
-        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Process a sequence `x` of shape `(T, B, F)` and return logits `(T, B, num_classes)`."""
+        device = torch.device('cuda') if self.CUDA and torch.cuda.is_available() else torch.device('cpu')
+        x = x.to(device)
+        h_init = torch.zeros(x.shape[1], self.hidden_dim, device=device)
 
-        if self.CUDA:
-            x      = x.cuda()
-            h_init = h_init.cuda()
-        
-        # Compute W * X in parallel
-
-        wx_out=self.wx(x)
-        h=h_init
-        
+        wx_out = self.wx(x)
+        h = h_init
         out = []
 
-        # Navigate trough timesteps
         for k in range(x.shape[0]):
-            at=wx_out[k]+self.uh(h)
-            h=at
-            output = nn.Tanh()(self.fco(h))
-
+            at = wx_out[k] + self.uh(h)
+            h = at
+            output = torch.tanh(self.fco(h))
             out.append(output.unsqueeze(0))
- 
-        return torch.cat(out,0)
+
+        return torch.cat(out, 0)
 
 class QLSTM(nn.Module):
-    def __init__(self, feat_size, hidden_size, CUDA):
+    """Quaternion LSTM for the copy task with gate structure in quaternion space."""
+    def __init__(self, feat_size: int, hidden_size: int, CUDA: bool):
         super(QLSTM, self).__init__()
         
         # Reading options:
@@ -102,46 +93,38 @@ class QLSTM(nn.Module):
         self.adam = torch.optim.Adam(self.parameters(), lr=0.005)
                
     
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Process a sequence `x` of shape `(T, B, F)` and return logits `(T, B, num_classes)`."""
+        device = torch.device('cuda') if self.CUDA and torch.cuda.is_available() else torch.device('cpu')
+        x = x.to(device)
+        h_init = torch.zeros(x.shape[1], self.hidden_dim, device=device)
 
+        wfx_out = self.wfx(x)
+        wix_out = self.wix(x)
+        wox_out = self.wox(x)
+        wcx_out = self.wcx(x)
 
-        h_init = Variable(torch.zeros(x.shape[1],self. hidden_dim))   
-           
-          
-        if self.CUDA:
-            x=x.cuda()
-            h_init=h_init.cuda()
-        
-           
-        # Feed-forward affine transformation (done in parallel)
-        wfx_out=self.wfx(x)
-        wix_out=self.wix(x)
-        wox_out=self.wox(x)
-        wcx_out=self.wcx(x)
-          
-        # Processing time steps
         out = []
+        c = h_init
+        h = h_init
 
-        c=h_init
-        h=h_init
-        
         for k in range(x.shape[0]):
-          
-            ft=self.act_gate(wfx_out[k]+self.ufh(h))
-            it=self.act_gate(wix_out[k]+self.uih(h))
-            ot=self.act_gate(wox_out[k]+self.uoh(h))
-                  
-            at=wcx_out[k]+self.uch(h)       
-            c=it*self.act(at)+ft*c
-            h=ot*self.act(c)  
+            ft = self.act_gate(wfx_out[k] + self.ufh(h))
+            it = self.act_gate(wix_out[k] + self.uih(h))
+            ot = self.act_gate(wox_out[k] + self.uoh(h))
+
+            at = wcx_out[k] + self.uch(h)
+            c = it * self.act(at) + ft * c
+            h = ot * self.act(c)
 
             output = self.fco(h)
             out.append(output.unsqueeze(0))
-     
-        return torch.cat(out,0)
+
+        return torch.cat(out, 0)
 
 class RNN(nn.Module):
-    def __init__(self, feat_size, hidden_size, CUDA):
+    """Real-valued simple RNN baseline for the copy task."""
+    def __init__(self, feat_size: int, hidden_size: int, CUDA: bool):
         super(RNN, self).__init__()
         
         # Reading options:
@@ -160,34 +143,27 @@ class RNN(nn.Module):
         # Optimizer
         self.adam = torch.optim.Adam(self.parameters(), lr=0.0002)
     
-    def forward(self, x):
-    
-        # Init hidden states
-        h_init = Variable(torch.zeros(x.shape[1],self. hidden_dim))
-        
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Process a sequence `x` of shape `(T, B, F)` and return logits `(T, B, num_classes)`."""
+        device = torch.device('cuda') if self.CUDA and torch.cuda.is_available() else torch.device('cpu')
+        x = x.to(device)
+        h_init = torch.zeros(x.shape[1], self.hidden_dim, device=device)
 
-        if self.CUDA:
-            x      = x.cuda()
-            h_init = h_init.cuda()
-        
-        # Compute W * X in parallel
-        wx_out=self.wx(x)
-        h=h_init
-        
+        wx_out = self.wx(x)
+        h = h_init
         out = []
 
-        # Navigate trough timesteps
         for k in range(x.shape[0]):
-            at=wx_out[k]+self.uh(h)
-            h=at
-            output = nn.Tanh()(self.fco(h))
-
+            at = wx_out[k] + self.uh(h)
+            h = at
+            output = torch.tanh(self.fco(h))
             out.append(output.unsqueeze(0))
- 
-        return torch.cat(out,0)
+
+        return torch.cat(out, 0)
 
 class LSTM(nn.Module):
-    def __init__(self, feat_size, hidden_size, CUDA):
+    """Real-valued LSTM baseline for the copy task."""
+    def __init__(self, feat_size: int, hidden_size: int, CUDA: bool):
         super(LSTM, self).__init__()
         
         # Reading options:
@@ -221,40 +197,31 @@ class LSTM(nn.Module):
         self.adam = torch.optim.Adam(self.parameters(), lr=0.005)
                
     
-    def forward(self, x):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Process a sequence `x` of shape `(T, B, F)` and return logits `(T, B, num_classes)`."""
+        device = torch.device('cuda') if self.CUDA and torch.cuda.is_available() else torch.device('cpu')
+        x = x.to(device)
+        h_init = torch.zeros(x.shape[1], self.hidden_dim, device=device)
 
+        wfx_out = self.wfx(x)
+        wix_out = self.wix(x)
+        wox_out = self.wox(x)
+        wcx_out = self.wcx(x)
 
-        h_init = Variable(torch.zeros(x.shape[1],self. hidden_dim))   
-           
-          
-        if self.CUDA:
-            x=x.cuda()
-            h_init=h_init.cuda()
-        
-           
-        # Feed-forward affine transformation (done in parallel)
-        wfx_out=self.wfx(x)
-        wix_out=self.wix(x)
-        wox_out=self.wox(x)
-        wcx_out=self.wcx(x)
-          
-        # Processing time steps
         out = []
+        c = h_init
+        h = h_init
 
-        c=h_init
-        h=h_init
-        
         for k in range(x.shape[0]):
-          
-            ft=self.act_gate(wfx_out[k]+self.ufh(h))
-            it=self.act_gate(wix_out[k]+self.uih(h))
-            ot=self.act_gate(wox_out[k]+self.uoh(h))
-                  
-            at=wcx_out[k]+self.uch(h)       
-            c=it*self.act(at)+ft*c
-            h=ot*self.act(c)  
+            ft = self.act_gate(wfx_out[k] + self.ufh(h))
+            it = self.act_gate(wix_out[k] + self.uih(h))
+            ot = self.act_gate(wox_out[k] + self.uoh(h))
+
+            at = wcx_out[k] + self.uch(h)
+            c = it * self.act(at) + ft * c
+            h = ot * self.act(c)
 
             output = self.fco(h)
             out.append(output.unsqueeze(0))
-     
-        return torch.cat(out,0)
+
+        return torch.cat(out, 0)
